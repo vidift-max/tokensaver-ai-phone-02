@@ -4,13 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       confirm_backup:
-        description: "Set to YES only when you intentionally want to export the production database"
+        description: "Set to true only when you intentionally want to export the production database"
         required: true
-        type: choice
-        options:
-          - NO
-          - YES
-        default: NO
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +18,7 @@ concurrency:
 
 jobs:
   backup:
-    if: ${{ inputs.confirm_backup == 'YES' }}
+    if: ${{ inputs.confirm_backup }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -49,10 +46,10 @@ jobs:
           set -euo pipefail
           set +x
           umask 077
-          docker run --rm --user "$(id -u):$(id -g)" \
-            -e RENDER_DATABASE_URL \
-            -v "$PWD:/backup" \
-            postgres:18-alpine \
+          docker run --rm --user "$(id -u):$(id -g)" \\
+            -e RENDER_DATABASE_URL \\
+            -v "$PWD:/backup" \\
+            postgres:18-alpine \\
             sh -euc 'umask 077; pg_dump "$RENDER_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/ai-phone-02-postgres.dump && pg_restore --list /backup/ai-phone-02-postgres.dump > /backup/ai-phone-02-restore-list.txt'
           test -s ai-phone-02-postgres.dump
           test -s ai-phone-02-restore-list.txt
@@ -74,12 +71,12 @@ jobs:
           trap cleanup EXIT
           printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" > "$PASSFILE"
           chmod 600 "$PASSFILE"
-          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \
-            --symmetric --cipher-algo AES256 --compress-algo none \
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \\
+            --symmetric --cipher-algo AES256 --compress-algo none \\
             --output ai-phone-02-postgres.dump.gpg ai-phone-02-postgres.dump
-          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \\
             --output "$VERIFY_FILE" --decrypt ai-phone-02-postgres.dump.gpg
-          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP:/verify" postgres:18-alpine \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP:/verify" postgres:18-alpine \\
             sh -euc 'pg_restore --list /verify/phone02-restore-verification.dump > /dev/null'
           rm -f ai-phone-02-postgres.dump ai-phone-02-restore-list.txt
           sha256sum ai-phone-02-postgres.dump.gpg > ai-phone-02-postgres.dump.gpg.sha256
