@@ -94,4 +94,4 @@ jobs:
             ai-phone-02-postgres.dump.gpg
             ai-phone-02-postgres.dump.gpg.sha256
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
