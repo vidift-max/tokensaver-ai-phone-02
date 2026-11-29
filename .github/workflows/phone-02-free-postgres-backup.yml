@@ -1,0 +1,97 @@
+name: AI-PHONE-02 Free PostgreSQL Backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_backup:
+        description: "Set to YES only when you intentionally want to export the production database"
+        required: true
+        type: choice
+        options:
+          - NO
+          - YES
+        default: NO
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone02-free-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: ${{ inputs.confirm_backup == 'YES' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Validate required secrets without printing them
+        shell: bash
+        env:
+          RENDER_DATABASE_URL: ${{ secrets.RENDER_DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "$RENDER_DATABASE_URL" || { echo "Missing repository secret: RENDER_DATABASE_URL" >&2; exit 1; }
+          test -n "$BACKUP_ENCRYPTION_PASSPHRASE" || { echo "Missing repository secret: BACKUP_ENCRYPTION_PASSPHRASE" >&2; exit 1; }
+          if [ "${#BACKUP_ENCRYPTION_PASSPHRASE}" -lt 20 ]; then
+            echo "BACKUP_ENCRYPTION_PASSPHRASE must contain at least 20 characters." >&2
+            exit 1
+          fi
+          echo "Required secrets are present; values were not displayed."
+
+      - name: Create and validate a logical PostgreSQL 18 dump
+        shell: bash
+        env:
+          RENDER_DATABASE_URL: ${{ secrets.RENDER_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e RENDER_DATABASE_URL \
+            -v "$PWD:/backup" \
+            postgres:18-alpine \
+            sh -euc 'umask 077; pg_dump "$RENDER_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/ai-phone-02-postgres.dump && pg_restore --list /backup/ai-phone-02-postgres.dump > /backup/ai-phone-02-restore-list.txt'
+          test -s ai-phone-02-postgres.dump
+          test -s ai-phone-02-restore-list.txt
+          echo "PASS: dump created and pg_restore --list completed."
+
+      - name: Encrypt backup and verify decryption
+        shell: bash
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          PASSFILE="$RUNNER_TEMP/phone02-backup-passphrase"
+          VERIFY_FILE="$RUNNER_TEMP/phone02-restore-verification.dump"
+          cleanup() {
+            rm -f "$PASSFILE" "$VERIFY_FILE" ai-phone-02-postgres.dump
+          }
+          trap cleanup EXIT
+          printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" > "$PASSFILE"
+          chmod 600 "$PASSFILE"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+            --symmetric --cipher-algo AES256 --compress-algo none \
+            --output ai-phone-02-postgres.dump.gpg ai-phone-02-postgres.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+            --output "$VERIFY_FILE" --decrypt ai-phone-02-postgres.dump.gpg
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP:/verify" postgres:18-alpine \
+            sh -euc 'pg_restore --list /verify/phone02-restore-verification.dump > /dev/null'
+          rm -f ai-phone-02-postgres.dump ai-phone-02-restore-list.txt
+          sha256sum ai-phone-02-postgres.dump.gpg > ai-phone-02-postgres.dump.gpg.sha256
+          echo "PASS: AES-256 encrypted artifact decrypted and its PostgreSQL archive structure validated."
+          echo "The plaintext dump and passphrase file are removed from the runner."
+
+      - name: Upload encrypted backup for short-term retrieval
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-phone-02-postgres-backup-${{ github.run_id }}
+          path: |
+            ai-phone-02-postgres.dump.gpg
+            ai-phone-02-postgres.dump.gpg.sha256
+          if-no-files-found: error
+          retention-days: 7
