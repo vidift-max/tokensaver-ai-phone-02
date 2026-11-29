@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           set +x
           umask 077
-          docker run --rm \
+          docker run --rm --user "$(id -u):$(id -g)" \
             -e RENDER_DATABASE_URL \
             -v "$PWD:/backup" \
             postgres:18-alpine \
