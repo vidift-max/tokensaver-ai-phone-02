@@ -4,13 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       confirm_backup:
-        description: "Set to YES only when you intentionally want to export the production database"
+        description: "Set to true only when you intentionally want to export the production database"
         required: true
-        type: choice
-        options:
-          - NO
-          - YES
-        default: NO
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +18,7 @@ concurrency:
 
 jobs:
   backup:
-    if: ${{ inputs.confirm_backup == 'YES' }}
+    if: ${{ inputs.confirm_backup }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
