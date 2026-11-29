@@ -53,7 +53,7 @@ jobs:
             -e RENDER_DATABASE_URL \
             -v "$PWD:/backup" \
             postgres:18-alpine \
-            sh -euc 'pg_dump "$RENDER_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/ai-phone-02-postgres.dump && pg_restore --list /backup/ai-phone-02-postgres.dump > /backup/ai-phone-02-restore-list.txt'
+            sh -euc 'umask 077; pg_dump "$RENDER_DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/ai-phone-02-postgres.dump && pg_restore --list /backup/ai-phone-02-postgres.dump > /backup/ai-phone-02-restore-list.txt'
           test -s ai-phone-02-postgres.dump
           test -s ai-phone-02-restore-list.txt
           echo "PASS: dump created and pg_restore --list completed."
@@ -79,7 +79,7 @@ jobs:
             --output ai-phone-02-postgres.dump.gpg ai-phone-02-postgres.dump
           gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PASSFILE" \
             --output "$VERIFY_FILE" --decrypt ai-phone-02-postgres.dump.gpg
-          docker run --rm -v "$RUNNER_TEMP:/verify" postgres:18-alpine \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP:/verify" postgres:18-alpine \
             sh -euc 'pg_restore --list /verify/phone02-restore-verification.dump > /dev/null'
           rm -f ai-phone-02-postgres.dump ai-phone-02-restore-list.txt
           sha256sum ai-phone-02-postgres.dump.gpg > ai-phone-02-postgres.dump.gpg.sha256
